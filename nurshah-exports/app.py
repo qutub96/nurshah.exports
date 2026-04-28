@@ -28,29 +28,24 @@ def _smtp_configured() -> bool:
 
 def _send_via_smtp(subject: str, text: str, html: str | None,
                    reply_to: str | None) -> dict:
-    msg = EmailMessage()
-    msg["From"] = SMTP_FROM
-    msg["To"] = ", ".join(ADMIN_EMAILS)
-    msg["Subject"] = subject
+    api_key = os.environ.get('BREVO_API_KEY', '')
+    payload = {
+        'sender': {'name': 'Nurshah Exports', 'email': 'admin@nurshah.com'},
+        'to': [{'email': e} for e in ADMIN_EMAILS],
+        'subject': subject,
+        'htmlContent': html or f"<pre>{text}</pre>"
+    }
     if reply_to:
-        msg["Reply-To"] = reply_to
-    msg.set_content(text)
-    if html:
-        msg.add_alternative(html, subtype="html")
-
-    context = ssl.create_default_context()
-    if SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=context, timeout=20) as s:
-            s.login(SMTP_USER, SMTP_PASS)
-            s.send_message(msg)
-    else:
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as s:
-            s.ehlo()
-            s.starttls(context=context)
-            s.login(SMTP_USER, SMTP_PASS)
-            s.send_message(msg)
-    return {"transport": "smtp", "to": ADMIN_EMAILS}
-
+        payload['replyTo'] = {'email': reply_to}
+    resp = requests.post(
+        'https://api.brevo.com/v3/smtp/email',
+        headers={'api-key': api_key, 'Content-Type': 'application/json'},
+        json=payload,
+        timeout=15
+    )
+    if resp.status_code not in (200, 201):
+        raise RuntimeError(f'Brevo error: {resp.text}')
+    return {"transport": "brevo", "to": ADMIN_EMAILS}
 
 def _send_via_replit(subject: str, text: str, html: str | None) -> dict:
     """Fallback: Replit's built-in mailer (sends to account owner)."""
